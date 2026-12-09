@@ -1,4 +1,4 @@
-#!/Users/kyle/anaconda3/bin/python
+#!/usr/bin/env python
 #
 
 import subprocess
@@ -308,20 +308,37 @@ def extend_label_commands(commands, mrc_file, pdb_file):
     ])
 
 
-def parse_turnxz(value):
+def parse_turn_angles(value, axes):
     try:
-        x, z = (float(part.strip()) for part in value.split(","))
-    except (ValueError, TypeError):
-        raise argparse.ArgumentTypeError("--turnxz requires two angles: X,Z (for example, 90,-30)")
-    if not math.isfinite(x) or not math.isfinite(z):
-        raise argparse.ArgumentTypeError("--turnxz angles must be finite numbers")
-    return x, z
+        angles = tuple(float(part) for part in value.split(","))
+        if len(angles) != len(axes):
+            raise ValueError
+    except ValueError:
+        expected = ",".join(axes.upper())
+        raise argparse.ArgumentTypeError(f"--turn{axes} requires angles in the order {expected}")
+    if not all(math.isfinite(angle) for angle in angles):
+        raise argparse.ArgumentTypeError(f"--turn{axes} angles must be finite numbers")
+    return angles
+
+
+def parse_turnxz(value):
+    return parse_turn_angles(value, "xz")
+
+
+def parse_turnxyz(value):
+    return parse_turn_angles(value, "xyz")
+
+
+def initial_turn_commands(turnxz, turnxyz):
+    axes, angles = ("xz", turnxz) if turnxyz is None else ("xyz", turnxyz)
+    return [f"turn {axis} {angle:g}" for axis, angle in zip(axes, angles)]
+
 
 def write_chimerax_script_movie(
     mrc_file, pdb_file, output_movie, quality,
     colour, background, contour, movie_format, exit=True,
     label=False, session_only=False, script_suffix="script",
-    chain_colours=None, turnxz=(-90, 0)
+    chain_colours=None, turnxz=(-90, 0), turnxyz=None
 ):
     window_size = "513 270" if quality in ("web", "web1", "web2", "web3") else "750 750"
     commands = [
@@ -362,8 +379,7 @@ def write_chimerax_script_movie(
             "lighting soft",
             "view #1",
             "zoom 0.8",
-            f"turn x {turnxz[0]:g}",
-            f"turn z {turnxz[1]:g}",
+            *initial_turn_commands(turnxz, turnxyz),
         ])
     else:
         # Movie camera + render
@@ -373,8 +389,7 @@ def write_chimerax_script_movie(
                 "lighting soft",
                 "view #1",
                 "zoom 0.8",
-                f"turn x {turnxz[0]:g}",
-                f"turn z {turnxz[1]:g}",
+                *initial_turn_commands(turnxz, turnxyz),
                 "turn y 1 360",
             ])
         else:
@@ -383,17 +398,16 @@ def write_chimerax_script_movie(
                 "lighting soft",
                 "view #1",
                 "zoom 0.8",
-                f"turn x {turnxz[0]:g}",
-                f"turn z {turnxz[1]:g}",
+                *initial_turn_commands(turnxz, turnxyz),
                 "turn y 0.5 720",
             ])
 
         if quality == "publication":
             commands.append("movie record supersample 4 size 1400,1400",)
         elif quality == "presentation":
-                    commands.append("movie record supersample 4 size 750,750",)
+            commands.append("movie record supersample 4 size 750,750",)
         elif quality == "onscreen":
-            commands.append("movie record supersample 3 size 750,750",)
+            commands.append("movie record supersample 2 size 600,600",)
         elif quality == "web":
             commands.append("movie record supersample 1 size 513,270",)
         elif quality == "web1":
@@ -417,7 +431,7 @@ def write_chimerax_script_movie(
         if quality == "presentation":
             commands.append(f"movie encode output {shlex.quote(output_movie)} format {movie_format} framerate 30 quality highest",)
         elif quality == "onscreen":
-            commands.append(f"movie encode output {shlex.quote(output_movie)} format {movie_format} framerate 30 quality highest",)
+            commands.append(f"movie encode output {shlex.quote(output_movie)} format {movie_format} framerate 25 qscale 1",)
         elif quality == "web":
             commands.append(f"movie encode output {shlex.quote(output_movie)} format {movie_format} framerate 25 qscale 1 ",)
         elif quality == "web1":
@@ -447,7 +461,7 @@ def write_chimerax_script_image(
     mrc_file, pdb_file, output_image,
     colour, background, transparent_background, contour, exit=True,
     label=False, session_only=False, script_suffix="script",
-    chain_colours=None, turnxz=(-90, 0)
+    chain_colours=None, turnxz=(-90, 0), turnxyz=None
 ):
     commands = [
         f"open {shlex.quote(mrc_file)}",
@@ -483,8 +497,7 @@ def write_chimerax_script_image(
         "lighting soft",
         "view #1",
         "zoom 0.8",
-        f"turn x {turnxz[0]:g}",
-        f"turn z {turnxz[1]:g}",
+        *initial_turn_commands(turnxz, turnxyz),
     ])
 
     if session_only:
@@ -682,9 +695,15 @@ def main():
         action='store_true',
         help='Add a bottom-right label with the EMD-ID and PDB ID'
     )
-    group_render.add_argument(
+    orientation = group_render.add_mutually_exclusive_group()
+    orientation.add_argument(
         '--turnxz', type=parse_turnxz, default=(-90, 0), metavar='X,Z',
         help='Initial camera turns around X and Z (default: -90,0)'
+    )
+
+    orientation.add_argument(
+        '--turnxyz', type=parse_turnxyz, metavar='X,Y,Z',
+        help='Initial camera turns in degrees, applied in X, Y, Z order (example: --turnxyz=-90,15,30)'
     )
 
     # -------------------------------
@@ -831,6 +850,7 @@ def main():
                 script_suffix="script",
                 chain_colours=chain_colours,
                 turnxz=args.turnxz,
+                turnxyz=args.turnxyz,
                 exit=not args.no_exit
             )
 
@@ -851,6 +871,7 @@ def main():
                 script_suffix="session_script",
                 chain_colours=chain_colours,
                 turnxz=args.turnxz,
+                turnxyz=args.turnxyz,
                 exit=False
             )
 
@@ -873,6 +894,7 @@ def main():
                 script_suffix="script",
                 chain_colours=chain_colours,
                 turnxz=args.turnxz,
+                turnxyz=args.turnxyz,
                 exit=not args.no_exit
             )
 
@@ -893,6 +915,7 @@ def main():
                 script_suffix="session_script",
                 chain_colours=chain_colours,
                 turnxz=args.turnxz,
+                turnxyz=args.turnxyz,
                 exit=False
             )
 

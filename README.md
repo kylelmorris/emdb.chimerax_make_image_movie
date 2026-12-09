@@ -77,8 +77,9 @@ python emdb.chimerax_make_image_movie.py --mrc map.mrc --transparent
 ### Camera orientation
 ```
 python emdb.chimerax_make_image_movie.py --mrc map.mrc --turnxz 90,-30
+python emdb.chimerax_make_image_movie.py --mrc map.mrc --turnxyz=-90,15,30
 ```
-The default is `--turnxz -90,0`. Both render and interactive CXC scripts use the specified X and Z turns.
+Use either option to set the initial orientation for image and movie renders and interactive sessions. `--turnxyz` applies the angles in degrees around X, then Y, then Z. Use the equals sign when the first angle is negative. The default is `--turnxz=-90,0`.
 
 ### Corner label with EMD and PDB IDs
 ```
